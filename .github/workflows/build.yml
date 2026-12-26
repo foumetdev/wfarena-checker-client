@@ -96,6 +96,7 @@ jobs:
           "НЕТ" | .\dist\wfarena-checker.exe --dry-run --allow-running-game | Out-Null
           if ($LASTEXITCODE -ne 2) { throw "Cyrillic decline 'НЕТ' expected exit code 2, got $LASTEXITCODE" }
           Write-Host "Consent smoke tests OK (ДА=0, НЕТ=2)"
+          exit 0
 
       - name: Generate SHA256SUMS.txt and job summary
         shell: pwsh

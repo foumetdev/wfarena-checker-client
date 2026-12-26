@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wfarena.Probe", "Wfarena.Probe\Wfarena.Probe.csproj", "{A8C14F2D-7B41-4A0F-9D5E-1B83E2F4C001}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wfarena.Checker", "Wfarena.Checker\Wfarena.Checker.csproj", "{B9D25E3E-8C52-4B10-AE6F-2C94F305D002}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A8C14F2D-7B41-4A0F-9D5E-1B83E2F4C001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A8C14F2D-7B41-4A0F-9D5E-1B83E2F4C001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A8C14F2D-7B41-4A0F-9D5E-1B83E2F4C001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A8C14F2D-7B41-4A0F-9D5E-1B83E2F4C001}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B9D25E3E-8C52-4B10-AE6F-2C94F305D002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B9D25E3E-8C52-4B10-AE6F-2C94F305D002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B9D25E3E-8C52-4B10-AE6F-2C94F305D002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B9D25E3E-8C52-4B10-AE6F-2C94F305D002}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

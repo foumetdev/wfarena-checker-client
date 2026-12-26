@@ -1,0 +1,149 @@
+# Public reproducible NativeAOT build, elevated Windows smoke test, SHA-256 checksum, and GitHub Release.
+
+name: build-and-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version override (e.g. 0.2.4)'
+        required: false
+        type: string
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+concurrency:
+  group: checker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build NativeAOT win-x64
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Resolve checker version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = $env:INPUT_VERSION
+          if (-not $version -and $env:REF_TYPE -eq 'tag' -and $env:REF_NAME.StartsWith('v')) {
+            $version = $env:REF_NAME.Substring(1)
+          }
+          if (-not $version) {
+            [xml]$proj = Get-Content Wfarena.Checker/Wfarena.Checker.csproj
+            $version = ($proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+          }
+          if (-not $version) { $version = '0.2.4' }
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid version format: $version"
+          }
+          "CHECKER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Resolved checker version: $version"
+
+      - name: Build solution with AOT and trim analyzers
+        shell: pwsh
+        run: dotnet build Wfarena.Checker.sln -c Release
+
+      - name: Publish NativeAOT single-file binary (win-x64)
+        shell: pwsh
+        run: |
+          dotnet publish Wfarena.Checker/Wfarena.Checker.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:PublishAot=true `
+            -p:StripSymbols=true `
+            -p:OptimizationPreference=Size `
+            -p:Version=$env:CHECKER_VERSION `
+            -o dist
+          Get-ChildItem dist -Filter '*.pdb' | Remove-Item -Force -ErrorAction SilentlyContinue
+
+      - name: Run elevated Windows smoke test (--dry-run)
+        shell: pwsh
+        run: |
+          $reportPath = Join-Path $env:RUNNER_TEMP 'smoke-report.json'
+          .\dist\wfarena-checker.exe --dry-run --yes --allow-running-game --out $reportPath
+          if ($LASTEXITCODE -ne 0) { throw "wfarena-checker.exe exited with $LASTEXITCODE" }
+          $raw = Get-Content $reportPath -Raw
+          $json = $raw | ConvertFrom-Json
+          if ($json.hwidHash -notmatch '^[0-9a-f]{64}$') { throw "Invalid hwidHash: $($json.hwidHash)" }
+          if ($json.drivers.Count -lt 10) { throw "Unexpectedly few drivers: $($json.drivers.Count)" }
+          if ($json.processes.Count -lt 5) { throw "Unexpectedly few processes: $($json.processes.Count)" }
+          if ($env:USERNAME -and $raw -match [regex]::Escape("C:\\Users\\$($env:USERNAME)")) {
+            throw 'Unmasked Windows username detected in report JSON!'
+          }
+          Write-Host "Smoke test OK — elevated=$($json.elevated), pcie=$($json.pcieDevices.Count), drivers=$($json.drivers.Count), processes=$($json.processes.Count)"
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $OutputEncoding = $utf8NoBom
+          [Console]::OutputEncoding = $utf8NoBom
+          "ДА" | .\dist\wfarena-checker.exe --dry-run --allow-running-game | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Cyrillic consent 'ДА' failed with exit code $LASTEXITCODE" }
+          "НЕТ" | .\dist\wfarena-checker.exe --dry-run --allow-running-game | Out-Null
+          if ($LASTEXITCODE -ne 2) { throw "Cyrillic decline 'НЕТ' expected exit code 2, got $LASTEXITCODE" }
+          Write-Host "Consent smoke tests OK (ДА=0, НЕТ=2)"
+
+      - name: Generate SHA256SUMS.txt and job summary
+        shell: pwsh
+        run: |
+          $exe = Get-Item dist/wfarena-checker.exe
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  wfarena-checker.exe" | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
+          $sizeMb = [math]::Round($exe.Length / 1MB, 2)
+          @(
+            "### WFARENA Checker v$env:CHECKER_VERSION (NativeAOT win-x64)"
+            ""
+            "- **File:** ``wfarena-checker.exe`` ($sizeMb MB)"
+            "- **SHA-256:** ``$hash``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload checker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wfarena-checker-win-x64
+          path: dist/
+          retention-days: 30
+
+  release:
+    name: publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download checker artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wfarena-checker-win-x64
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          CHECKSUM="$(cat dist/SHA256SUMS.txt)"
+          NOTES="$(printf 'Добровольный read-only диагностический клиент WFARENA Checker (Windows x64, NativeAOT).\n\nСобрано напрямую в GitHub Actions из открытого исходного кода этого репозитория.\n\n### Контрольная сумма SHA-256\n```\n%s\n```\n' "$CHECKSUM")"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/wfarena-checker.exe dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/wfarena-checker.exe dist/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "WFARENA Checker $TAG" \
+              --notes "$NOTES"
+          fi
